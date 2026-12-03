@@ -66,6 +66,25 @@ class AutomationUsbTest {
         assertNull(shadowOf(context).nextStartedActivity)
     }
 
+    @Test fun receiveOnlyPhilipsDoesNotBlockTransmitCapableDongle() {
+        val philips = usbDevice("/dev/bus/usb/001/001", 0x0471, 0x060c)
+        shadowOf(manager).addOrUpdateUsbDevice(philips, true)
+        attach()
+
+        assertEquals(AutomationResult.SENT, send())
+        assertEquals(1, RecordingUsbConnection.opens.get())
+        assertEquals(1, RecordingUsbConnection.closes.get())
+    }
+
+    @Test fun receiveOnlyPhilipsAloneIsNotTreatedAsUsbTransmitter() {
+        val philips = usbDevice("/dev/bus/usb/001/001", 0x0471, 0x060c)
+        shadowOf(manager).addOrUpdateUsbDevice(philips, true)
+
+        assertEquals(AutomationResult.NO_USB_DEVICE, send())
+        assertEquals(0, RecordingUsbConnection.opens.get())
+        assertTrue(UsbDeviceAccess.isOwned(philips.deviceName).not())
+    }
+
     @Test fun coldSendClosesConnectionAndCanSendAgain() {
         val device = attach()
         assertEquals(AutomationResult.SENT, send())
