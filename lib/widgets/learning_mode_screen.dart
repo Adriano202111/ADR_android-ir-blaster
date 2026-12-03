@@ -654,7 +654,7 @@ class _LearningModeScreenState extends State<LearningModeScreen>
     final l10n = context.l10n;
     final address = decoded.address;
     final command = decoded.command;
-    if (address != null && command != null) {
+    if (decoded.protocol == 'RC5' && address != null && command != null) {
       return l10n.learningDbDetectedRc5(decoded.hexcode, address, command);
     }
     return l10n.learningDbDetectedCode(decoded.protocol, decoded.hexcode);
@@ -873,6 +873,7 @@ class _LearningModeScreenState extends State<LearningModeScreen>
           _buildSavedButton(
             signal,
             currentName.isEmpty ? l10n.learningModeUnnamedCapture : currentName,
+            decoded: decoded,
           ),
           decoded,
         ),
@@ -937,7 +938,8 @@ class _LearningModeScreenState extends State<LearningModeScreen>
         setState(() => _busy = false);
         return;
       }
-      final learned = _buildSavedButton(signal, buttonName);
+      final learned =
+          _buildSavedButton(signal, buttonName, decoded: _decodedSignal);
       if (learnNext) {
         final learnedCode = _decodedSignal;
         setState(() {
@@ -987,7 +989,10 @@ class _LearningModeScreenState extends State<LearningModeScreen>
             id: r.id,
             name: r.name,
             useNewStyle: r.useNewStyle,
-            buttons: [...r.buttons, _buildSavedButton(signal, buttonName)],
+            buttons: [
+              ...r.buttons,
+              _buildSavedButton(signal, buttonName, decoded: _decodedSignal),
+            ],
           );
           targetRemote = next;
           return next;
@@ -998,7 +1003,9 @@ class _LearningModeScreenState extends State<LearningModeScreen>
         if (remoteName == null) return;
         final created = Remote(
           name: remoteName,
-          buttons: <IRButton>[_buildSavedButton(signal, buttonName)],
+          buttons: <IRButton>[
+            _buildSavedButton(signal, buttonName, decoded: _decodedSignal),
+          ],
         );
         final updated = [...existingRemotes];
         updated.add(created);
@@ -1126,7 +1133,11 @@ class _LearningModeScreenState extends State<LearningModeScreen>
     }
   }
 
-  IRButton _buildSavedButton(LearnedUsbSignal signal, String buttonName) {
+  IRButton _buildSavedButton(
+    LearnedUsbSignal signal,
+    String buttonName, {
+    DecodedIrSignal? decoded,
+  }) {
     // Signals that carry standard IR pulse data (frequency + µs pattern) are
     // stored as raw buttons so they play back via ConsumerIrManager or any USB
     // dongle without requiring a device-specific replay channel.
@@ -1139,12 +1150,17 @@ class _LearningModeScreenState extends State<LearningModeScreen>
         signal.family == 'tiqiaa' ||
         signal.family == 'elksmart' ||
         signal.family == 'philips_mce') {
+      // Keep rawData exactly as captured and add the recognised protocol as
+      // structured metadata. The raw values stay the source of truth for
+      // playback, so a wrong/partial decode can never break sending.
+      final detected = decoded ?? _decodedSignal;
       return IRButton(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         image: buttonName,
         isImage: false,
         frequency: signal.frequencyHz > 0 ? signal.frequencyHz : 38000,
         rawData: signal.rawPreview,
+        protocolParams: structuredSignalMetadata(detected, signal.rawPreview),
       );
     }
     return IRButton(

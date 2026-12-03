@@ -8,7 +8,7 @@ Den Philips-RX-Pfad auf echter Android-Hardware testen und stabilisieren, ohne U
 - Die USB-Berechtigung kann erteilt werden.
 - Der Lernmodus meldet mit erteilter Berechtigung „Lernbereit / Empfangsbereit“ und zeigt „Empfang starten“.
 - Der Senderbereich meldet für diesen Dongle korrekt „Kein unterstützter USB-IR-Dongle erkannt“.
-- Der eigentliche Empfang einer Originalfernbedienung ist noch nicht auf Hardware verifiziert.
+- Der eigentliche Empfang einer Originalfernbedienung wurde auf dem Testgerät bestätigt; Raw-Signale werden gespeichert und können über den Telefon-IR-Sender wiedergegeben werden.
 
 ## Wichtiger Fix
 Der Lernmodus hing fälschlich am TX-Status. Bei einem receive-only-Empfänger wird der USB-TX-Status nie `READY`, deshalb blieb der Lernmodus auf „Empfänger nicht bereit“. Die Lernbereitschaft hängt jetzt nur noch von einem vorhandenen, berechtigten Empfänger ab, nicht von der Sendebereitschaft.
@@ -43,4 +43,4 @@ Der Lernmodus hing fälschlich am TX-Status. Bei einem receive-only-Empfänger w
 - Philips `0471:060C` bleibt receive-only (`MCE_GEN2_NO_TX` laut Linux `mceusb`).
 - Es ist kein internes USB-TX implementiert oder behauptet.
 - IR1/IR2 werden ohne Hardwarebelege nicht untersucht oder angesteuert.
-- Der Empfang selbst muss noch mit einer echten Fernbedienung bestätigt werden.
+- Der Empfang selbst ist mit einer echten Fernbedienung bestätigt (Raw-Speicherung und Wiedergabe über den Telefon-IR-Sender).
