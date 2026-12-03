@@ -37,6 +37,8 @@ class _LearningModeScreenState extends State<LearningModeScreen>
   static const int _tiqiaaVid1 = 0x10C4;
   static const int _tiqiaaVid2 = 0x045E;
   static const int _tiqiaaPid = 0x8468;
+  static const int _philipsMceVid = 0x0471;
+  static const int _philipsMcePid = 0x060C;
   static const int _elkSmartVid = 0x045C;
   static const Set<int> _elkSmartPids = <int>{
     0x0131,
@@ -152,8 +154,12 @@ class _LearningModeScreenState extends State<LearningModeScreen>
     return d.vendorId == _elkSmartVid && _elkSmartPids.contains(d.productId);
   }
 
+  bool _isPhilipsMceFamily(UsbDeviceInfo d) {
+    return d.vendorId == _philipsMceVid && d.productId == _philipsMcePid;
+  }
+
   bool _isLearningFamily(UsbDeviceInfo d) {
-    return _isTiqiaaFamily(d) || _isElkSmartFamily(d);
+    return d.canLearn || _isTiqiaaFamily(d) || _isElkSmartFamily(d) || _isPhilipsMceFamily(d);
   }
 
   /// True when the device has Huawei internal IR learning AND no USB learning
@@ -192,10 +198,10 @@ class _LearningModeScreenState extends State<LearningModeScreen>
         caps.usbStatus == UsbConnectionStatus.permissionDenied) {
       return _LearningHardwareState.permissionRequired;
     }
-    if (caps.usbStatus == UsbConnectionStatus.ready ||
-        caps.usbStatus == UsbConnectionStatus.permissionGranted) {
-      return _LearningHardwareState.ready;
-    }
+    // Learning only needs a permission-granted receiver, not a working
+    // transmitter. Receive-only dongles (e.g. Philips MCE) never put the
+    // transmit state into ready, so do not gate learning on usbStatus.
+    if (devices.isNotEmpty) return _LearningHardwareState.ready;
     return _LearningHardwareState.needsSetup;
   }
 
@@ -218,6 +224,8 @@ class _LearningModeScreenState extends State<LearningModeScreen>
         return signal.rawPatternUs.length >= 6 &&
             totalUs >= 1000 &&
             signal.opaqueFrameBase64.length >= 16;
+      case 'philips_mce':
+        return signal.rawPatternUs.length >= 6 && totalUs >= 1000;
       case 'huawei_ir':
         return signal.rawPatternUs.length >= 6 && totalUs >= 1000;
       case 'lge_ir':
@@ -234,6 +242,7 @@ class _LearningModeScreenState extends State<LearningModeScreen>
     final device = switch (signal.family) {
       'elksmart' => 'ElkSmart USB',
       'tiqiaa' => 'Tiqiaa USB',
+      'philips_mce' => 'Philips MCE USB',
       'huawei_ir' => 'Huawei IR',
       'lge_ir' => 'LG IR / UEI Quickset',
       _ => null,
@@ -645,7 +654,7 @@ class _LearningModeScreenState extends State<LearningModeScreen>
     final l10n = context.l10n;
     final address = decoded.address;
     final command = decoded.command;
-    if (address != null && command != null) {
+    if (decoded.protocol == 'RC5' && address != null && command != null) {
       return l10n.learningDbDetectedRc5(decoded.hexcode, address, command);
     }
     return l10n.learningDbDetectedCode(decoded.protocol, decoded.hexcode);
@@ -864,6 +873,7 @@ class _LearningModeScreenState extends State<LearningModeScreen>
           _buildSavedButton(
             signal,
             currentName.isEmpty ? l10n.learningModeUnnamedCapture : currentName,
+            decoded: decoded,
           ),
           decoded,
         ),
@@ -928,7 +938,8 @@ class _LearningModeScreenState extends State<LearningModeScreen>
         setState(() => _busy = false);
         return;
       }
-      final learned = _buildSavedButton(signal, buttonName);
+      final learned =
+          _buildSavedButton(signal, buttonName, decoded: _decodedSignal);
       if (learnNext) {
         final learnedCode = _decodedSignal;
         setState(() {
@@ -978,7 +989,10 @@ class _LearningModeScreenState extends State<LearningModeScreen>
             id: r.id,
             name: r.name,
             useNewStyle: r.useNewStyle,
-            buttons: [...r.buttons, _buildSavedButton(signal, buttonName)],
+            buttons: [
+              ...r.buttons,
+              _buildSavedButton(signal, buttonName, decoded: _decodedSignal),
+            ],
           );
           targetRemote = next;
           return next;
@@ -989,7 +1003,9 @@ class _LearningModeScreenState extends State<LearningModeScreen>
         if (remoteName == null) return;
         final created = Remote(
           name: remoteName,
-          buttons: <IRButton>[_buildSavedButton(signal, buttonName)],
+          buttons: <IRButton>[
+            _buildSavedButton(signal, buttonName, decoded: _decodedSignal),
+          ],
         );
         final updated = [...existingRemotes];
         updated.add(created);
@@ -1117,22 +1133,34 @@ class _LearningModeScreenState extends State<LearningModeScreen>
     }
   }
 
-  IRButton _buildSavedButton(LearnedUsbSignal signal, String buttonName) {
+  IRButton _buildSavedButton(
+    LearnedUsbSignal signal,
+    String buttonName, {
+    DecodedIrSignal? decoded,
+  }) {
     // Signals that carry standard IR pulse data (frequency + µs pattern) are
     // stored as raw buttons so they play back via ConsumerIrManager or any USB
     // dongle without requiring a device-specific replay channel.
     // LGE signals are opaque UEI blobs — they MUST use protocol params and
     // can only be replayed on the same LG device via the UEI service.
+    // Philips MCE 0471:060C is receive-only (MCE_GEN2_NO_TX in Linux mceusb);
+    // save captured raw signals as normal raw buttons for transmit-capable paths.
     if (signal.family == 'audio' ||
         signal.family == 'huawei_ir' ||
         signal.family == 'tiqiaa' ||
-        signal.family == 'elksmart') {
+        signal.family == 'elksmart' ||
+        signal.family == 'philips_mce') {
+      // Keep rawData exactly as captured and add the recognised protocol as
+      // structured metadata. The raw values stay the source of truth for
+      // playback, so a wrong/partial decode can never break sending.
+      final detected = decoded ?? _decodedSignal;
       return IRButton(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         image: buttonName,
         isImage: false,
         frequency: signal.frequencyHz > 0 ? signal.frequencyHz : 38000,
         rawData: signal.rawPreview,
+        protocolParams: structuredSignalMetadata(detected, signal.rawPreview),
       );
     }
     return IRButton(

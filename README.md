@@ -1,6 +1,8 @@
 
 # Android IR Blaster
 
+> **Fork notice:** This branch adds experimental **receive-only** support for the Philips OVU412000/00 MCE eHome receiver (`0471:060C`). The debug APK is available as a GitHub pre‑release: [IR Blaster 3.5.0 (50) – Philips OVU412000 Debug](https://github.com/Adriano202111/DRZ_android-ir-blaster/releases/tag/v3.5.0-philips-debug). The dongle cannot transmit IR (`MCE_GEN2_NO_TX` in Linux `mceusb`); it is used for Learning Mode and raw-signal capture only. See [Philips OVU412000/00 receive-only support](#philips-ovu41200000-receive-only-support) below.
+
 <a href="https://play.google.com/store/apps/details?id=org.nslabs.ir_blaster">
 <img src="fastlane/metadata/android/en-US/images/icon.png" width="160" alt="Android Infrared Blaster icon" align="left" style="border: solid 1px #ddd;"/>
 </a>
@@ -51,8 +53,41 @@ IR Blaster is designed to be flexible, hardware-agnostic, and user-friendly, whi
 - Rich protocol support and a raw‑signal mode for precise mark/space patterns
 - Import/export of remotes, including Flipper Zero `.ir`, IRPLUS `.irplus` / XML, LIRC `.conf` / `.cfg` / `.lirc` files, JSON backups, and direct GitHub browsing/import
 - Learning Mode for supported USB learning dongles, with capture, preview, replay, and save flows
+- Receive-only USB IR learning for the Philips OVU412000/00 MCE eHome (`0471:060C`), including raw-signal capture
 
-Tip: At least one transmit path must be available (Internal, USB, or Audio). A built‑in IR blaster is not required if you use a USB dongle or audio adapter.
+Tip: For sending, at least one transmit path must be available (Internal, USB, or Audio). A built‑in IR blaster is not required if you use a USB dongle or audio adapter. For Learning Mode, a supported receive‑only receiver is sufficient to capture a signal; a Philips MCE capture is saved as a raw signal and is **not** replayed over that dongle.
+
+## Philips OVU412000/00 receive-only support
+
+This fork adds a dedicated backend for the Philips OVU412000/00 MCE eHome receiver (`VID 0x0471`, `PID 0x060C`). Linux `mceusb` classifies this device as `MCE_GEN2_NO_TX`, so the app deliberately exposes it as a **receiver/learner only**.
+
+There are three distinct paths:
+
+| Function | Hardware | Supported |
+|---|---|---|
+| Receive / learn IR from a physical remote | Philips OVU412000/00 via USB OTG | Yes |
+| Replay learned signals | Phone built-in IR blaster or another TX-capable USB/audio transmitter | Yes |
+| Transmit IR over the Philips dongle itself | Philips OVU412000/00 | **No** (`MCE_GEN2_NO_TX`, returns `TX_UNSUPPORTED`) |
+
+A Philips capture is saved as a raw signal. Recognised NEC/NECext frames additionally store structured metadata (`decodedSignal`) and an unchanged `rawBackup`; the raw pattern remains the replay source.
+
+| Item | Status |
+|---|---|
+| USB detection and permission | Verified on the test phone |
+| Learning Mode readiness | Verified (`Lernbereit` / `Empfangsbereit`) |
+| Raw IR capture from a physical remote | Verified on the test phone |
+| Automatic NEC/NECext detection | Added (Phase 4) |
+| USB IR transmit | Not supported (`TX_UNSUPPORTED`) |
+| Built-in phone IR / other USB dongles / audio IR | Unchanged |
+
+- The receiver uses the mceusb IRDATA format: header/trailer, pulse bit, 50 µs time unit, and raw mark/space capture.
+- Captured Philips signals are stored as raw signals (`family=philips_mce`) and can be saved as normal raw buttons.
+- Recognised NEC/NECext frames additionally store structured fields (`protocol`, `address`, `command`, inverses, repeat count) next to an unchanged raw backup. The raw pattern stays the replay source, so an ambiguous or unrecognised capture can never break sending.
+- Trying to replay a Philips capture over USB returns `TX_UNSUPPORTED`; the app does not claim TX support for this hardware.
+- Debug APK: [app-debug.apk](https://github.com/Adriano202111/DRZ_android-ir-blaster/releases/download/v3.5.0-philips-debug/app-debug.apk) (`org.nslabs.ir_blaster.debug`, version `3.5.0` / `50`, debug‑signed).
+- Source branch: [`feature/philips-ovu412000-mceusb`](https://github.com/Adriano202111/DRZ_android-ir-blaster/tree/feature/philips-ovu412000-mceusb).
+- Implementation notes: [`docs/philips-ovu412000-mceusb-phase2.md`](docs/philips-ovu412000-mceusb-phase2.md), [`docs/philips-ovu412000-mceusb-phase3.md`](docs/philips-ovu412000-mceusb-phase3.md), [`docs/philips-ovu412000-mceusb-phase4.md`](docs/philips-ovu412000-mceusb-phase4.md) and [`docs/philips-ovu412000-mceusb-phase5.md`](docs/philips-ovu412000-mceusb-phase5.md).
+- Current development version: `3.5.1` (`51`). The published debug APK is still `3.5.0` (`50`); a Phase 5 test APK was built separately and has not replaced the release.
 
 ## Features
 
@@ -60,7 +95,7 @@ Tip: At least one transmit path must be available (Internal, USB, or Audio). A b
 - Signal Tester (IR Finder / Infrared Bruteforcer): Systematically try protocol/code variations to discover working signals.
 - Transmitter Selection & Auto Switch:
   - Choose Internal, USB, Audio (1 LED), or Audio (2 LEDs) under Settings > IR hardware & learning > IR Transmitter.
-  - Optional Auto Switch uses USB when a supported dongle is attached, otherwise Internal (disabled if Audio is selected).
+  - Optional Auto Switch uses USB when a supported transmit-capable dongle is attached, otherwise Internal (disabled if Audio is selected). Receive-only receivers such as the Philips MCE do not trigger the USB TX path.
 - Import/Export & Maintenance (Settings > Backup):
   - Import JSON backups, Flipper Zero `.ir`, IRPLUS `.irplus` / XML (beta), and LIRC `.conf` / `.cfg` / `.lirc` (beta) files
   - Browse compatible files from GitHub repositories in GitHub Store and import them directly into the app
@@ -69,7 +104,8 @@ Tip: At least one transmit path must be available (Internal, USB, or Audio). A b
   - Delete all remotes
 - Learning Mode (Settings > IR hardware & learning > Learning Mode):
   - Use a supported USB learning dongle to capture a button from a physical remote
-  - Preview the learned signal, replay it, and save it into a new or existing remote
+  - Preview the learned signal and save it into a new or existing remote
+  - Receive-only receivers such as the Philips MCE `0471:060C` can capture raw signals; replay over that dongle is not supported
 - GitHub Store for browsing GitHub repositories and importing compatible IR files directly.
 
 
@@ -82,10 +118,13 @@ Tip: At least one transmit path must be available (Internal, USB, or Audio). A b
 
 ## Requirements
 
-- One of the following transmit paths:
+- For sending, one of the following transmit paths:
   - Built‑in IR blaster (Internal)
-  - Supported USB IR dongle (VID `0x10C4` or `0x045E`, PID `0x8468`)
+  - Supported transmit-capable USB IR dongle (for example Tiqiaa VID `0x10C4` or `0x045E`, PID `0x8468`, or a supported ElkSmart device)
   - Audio‑to‑IR LED adapter (Audio modes)
+- For Learning Mode, a supported USB learning receiver:
+  - Transmit-capable Tiqiaa/ZaZa or ElkSmart learning dongles
+  - Receive-only Philips MCE eHome `0471:060C` (raw capture only; no USB TX)
 - Android 11+
 
 ## Installation
@@ -101,6 +140,14 @@ Tip: At least one transmit path must be available (Internal, USB, or Audio). A b
      height="113">](https://f-droid.org/en/packages/org.nslabs.ir_blaster/)
      
 Or download the latest APK from the Releases Section.
+
+### Philips fork debug build
+
+- Download: [app-debug.apk](https://github.com/Adriano202111/DRZ_android-ir-blaster/releases/download/v3.5.0-philips-debug/app-debug.apk)
+- Package: `org.nslabs.ir_blaster.debug`
+- Version: `3.5.0` (`50`), debug-signed pre-release
+- The `.debug` package name is a local build setting so it can be installed alongside an existing release. The source branch itself does not contain that local suffix.
+- This build is for testing the Philips receive-only path, not a Play Store/F-Droid release.
 
 2. Install the Application:
    - Enable installation from unknown sources if needed.
@@ -130,9 +177,10 @@ Or download the latest APK from the Releases Section.
 3. Start testing; the bruteforcer will try variations to identify working signals via your selected transmitter.
 
 ### Using Learning Mode
-1. Connect a supported USB learning dongle and grant USB permission if Android asks.
+1. Connect a supported USB learning receiver and grant USB permission if Android asks.
 2. Open Settings > IR hardware & learning > Learning Mode.
-3. Capture one button from the original remote, replay it if needed, then save it into your library.
+3. Capture one button from the original remote, preview it, then save it into your library.
+4. With the receive-only Philips MCE dongle, the capture is saved as a raw signal. Replaying it over that same dongle returns `TX_UNSUPPORTED`; use a TX-capable emitter for replay.
 
 ### USB Notes
 - When a supported USB dongle is attached, use "Request USB permission" if prompted.
@@ -155,9 +203,11 @@ Or download the latest APK from the Releases Section.
 
 ## Learning Mode
 
-- Open Settings > IR hardware & learning > Learning Mode to capture a button from a physical remote with a supported USB learning dongle.
-- Review the learned signal, replay it to confirm the target device reacts, then save it into a new or existing remote.
-- Learning Mode is designed for compatible USB learning receivers such as supported Tiqiaa, ZaZa, or ElkSmart-style dongles.
+- Open Settings > IR hardware & learning > Learning Mode to capture a button from a physical remote with a supported USB learning receiver.
+- Review the learned signal and save it into a new or existing remote. Replay is available only when the selected hardware supports it.
+- Learning Mode supports compatible Tiqiaa, ZaZa, and ElkSmart-style dongles, plus the receive-only Philips MCE eHome `0471:060C`.
+- The Philips MCE path uses an interrupt-IN receiver and the Linux `mceusb` IRDATA framing. It is receive-only (`MCE_GEN2_NO_TX`); captured signals are stored as raw data and cannot be replayed over that dongle.
+- NEC and NECext captures are validated (address/inverse address, command/inverse command) and saved with structured metadata, while the original raw pattern is kept unchanged as the replay source. Repeat-only or unrecognised captures stay raw-only.
 
 ## Transmitters and Hardware Support
 
@@ -165,11 +215,19 @@ Configure under Settings > IR hardware & learning > IR Transmitter.
 
 - Internal IR (built‑in)
   - Uses ConsumerIrManager when available, with optional carrier frequency range reporting.
-- USB IR Dongle
-  - Supported device filter: Vendor IDs `0x10C4` or `0x045E`, Product ID `0x8468`; requires one interface with bulk IN/OUT endpoints.
+- USB IR Dongle (transmit-capable)
+  - Supported Tiqiaa/ZaZa filter: Vendor IDs `0x10C4` or `0x045E`, Product ID `0x8468`; requires one interface with bulk IN/OUT endpoints.
+  - Supported ElkSmart family: Vendor ID `0x045C` with the PIDs listed in `device_filter.xml`.
   - Permission & discovery: Scans supported devices, requests permission via a mutable PendingIntent (Android 12+), reacts to attach/detach.
   - Framing & transfer: Handshake on open, RLE‑encoded mark/space payloads fragmented into 56‑byte chunks over bulk OUT; background reader drains bulk IN briefly.
   - Tail safety: Adjusts the last gap for even‑length patterns to accommodate device expectations.
+- USB IR Receiver (receive-only)
+  - Philips OVU412000/00 MCE eHome: VID `0x0471`, PID `0x060C`.
+  - Linux `mceusb` identifies it as `MCE_GEN2_NO_TX`; the app exposes `canLearn=true`, `canTransmit=false`.
+  - RX uses the mceusb IRDATA format (header/trailer, pulse bit, 50 µs units) over the interrupt-IN endpoint.
+  - Learning Mode captures raw mark/space data and saves it as a raw signal (`family=philips_mce`).
+  - Recognised NEC/NECext frames keep the raw capture and gain structured `decodedSignal` metadata; no protocol is forced, so replay always uses the raw pattern.
+  - USB replay is rejected with `TX_UNSUPPORTED`; no IR1/IR2 TX behavior is claimed.
 - Audio IR
   - Modes: Audio (1 LED, mono) and Audio (2 LEDs, stereo anti‑phase).
   - Implementation: 48 kHz PCM (16‑bit). Marks are synthesized tone windows; spaces are silence.
@@ -361,7 +419,7 @@ and [ConsumerIrManager](https://developer.android.com/reference/android/hardware
   - Event channel: `org.nslabs/irtransmitter_events`
   - Methods: `transmit`, `transmitRaw`, `hasIrEmitter`, `getTransmitterCapabilities`, `setTransmitterType`, `getTransmitterType`,
     `getPreferredTransmitterType`, `setPreferredTransmitterType`, `getAutoSwitchEnabled`, `setAutoSwitchEnabled`,
-    `usbScanAndRequest`, `usbDescribe`, `getSupportedFrequencies`
+    `usbScanAndRequest`, `usbDescribe`, `getSupportedFrequencies`, `learnUsbSignal`, `cancelUsbLearning`, `replayLearnedUsbSignal`
 - Protocol framework: `IrProtocolDefinition` + `IrFieldDef` drive UI/validation; encoders return frequency + microsecond patterns.
 - Raw signal encoder: Strict parsing, bounds checking, and safe trailing‑gap handling.
 - Persistent settings via SharedPreferences: active type, preferred UI type, auto‑switch flag.
@@ -386,6 +444,8 @@ and [ConsumerIrManager](https://developer.android.com/reference/android/hardware
 
 ### USB path
 - `UsbDiscoveryManager` filters, opens, and claims interfaces; `UsbProtocolFormatter` handles handshake, RLE body, fragmentation, and tail adjustments; `UsbIrTransmitter` performs bulk I/O and runs a short‑lived background reader.
+- `UsbDeviceFilter` exposes `canTransmit` / `canLearn`; the Philips `0471:060C` receiver is deliberately excluded from TX opening.
+- `PhilipsMceUsbLearner` reads the interrupt-IN endpoint and feeds `PhilipsMceIrParser`, which implements the mceusb IRDATA framing. `MainActivity` returns `TX_UNSUPPORTED` for `family=philips_mce`.
 
 ### Persistence
 - `tx_type`, `ui_tx_type`, `auto_switch` in `SharedPreferences` persist user choices and auto behavior.
