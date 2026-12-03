@@ -61,6 +61,16 @@ Tip: For sending, at least one transmit path must be available (Internal, USB, o
 
 This fork adds a dedicated backend for the Philips OVU412000/00 MCE eHome receiver (`VID 0x0471`, `PID 0x060C`). Linux `mceusb` classifies this device as `MCE_GEN2_NO_TX`, so the app deliberately exposes it as a **receiver/learner only**.
 
+There are three distinct paths:
+
+| Function | Hardware | Supported |
+|---|---|---|
+| Receive / learn IR from a physical remote | Philips OVU412000/00 via USB OTG | Yes |
+| Replay learned signals | Phone built-in IR blaster or another TX-capable USB/audio transmitter | Yes |
+| Transmit IR over the Philips dongle itself | Philips OVU412000/00 | **No** (`MCE_GEN2_NO_TX`, returns `TX_UNSUPPORTED`) |
+
+A Philips capture is saved as a raw signal. Recognised NEC/NECext frames additionally store structured metadata (`decodedSignal`) and an unchanged `rawBackup`; the raw pattern remains the replay source.
+
 | Item | Status |
 |---|---|
 | USB detection and permission | Verified on the test phone |
@@ -76,7 +86,8 @@ This fork adds a dedicated backend for the Philips OVU412000/00 MCE eHome receiv
 - Trying to replay a Philips capture over USB returns `TX_UNSUPPORTED`; the app does not claim TX support for this hardware.
 - Debug APK: [app-debug.apk](https://github.com/Adriano202111/DRZ_android-ir-blaster/releases/download/v3.5.0-philips-debug/app-debug.apk) (`org.nslabs.ir_blaster.debug`, version `3.5.0` / `50`, debug‑signed).
 - Source branch: [`feature/philips-ovu412000-mceusb`](https://github.com/Adriano202111/DRZ_android-ir-blaster/tree/feature/philips-ovu412000-mceusb).
-- Implementation notes: [`docs/philips-ovu412000-mceusb-phase2.md`](docs/philips-ovu412000-mceusb-phase2.md), [`docs/philips-ovu412000-mceusb-phase3.md`](docs/philips-ovu412000-mceusb-phase3.md) and [`docs/philips-ovu412000-mceusb-phase4.md`](docs/philips-ovu412000-mceusb-phase4.md).
+- Implementation notes: [`docs/philips-ovu412000-mceusb-phase2.md`](docs/philips-ovu412000-mceusb-phase2.md), [`docs/philips-ovu412000-mceusb-phase3.md`](docs/philips-ovu412000-mceusb-phase3.md), [`docs/philips-ovu412000-mceusb-phase4.md`](docs/philips-ovu412000-mceusb-phase4.md) and [`docs/philips-ovu412000-mceusb-phase5.md`](docs/philips-ovu412000-mceusb-phase5.md).
+- Current development version: `3.5.1` (`51`). The published debug APK is still `3.5.0` (`50`); a Phase 5 test APK was built separately and has not replaced the release.
 
 ## Features
 

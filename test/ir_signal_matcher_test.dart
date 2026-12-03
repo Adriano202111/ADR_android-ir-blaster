@@ -42,15 +42,43 @@ List<int> _withRepeatFrames(List<int> frame, int count) {
   return out;
 }
 
+/// Parses an app `rawData` string (space-separated microseconds).
+List<int> _rawPattern(String raw) => raw
+    .split(RegExp(r'\s+'))
+    .where((s) => s.isNotEmpty)
+    .map(int.parse)
+    .toList(growable: false);
+
+/// Real captures received with the Philips OVU412000/00 MCE eHome receiver.
+/// These are anonymised test fixtures: only pulse/space timings and the decoded
+/// values are relevant, no device identifiers or user data are included.
+const _kaminAnAusRaw =
+    '9050 4450 600 1650 600 1650 550 1700 550 550 600 1650 600 1650 600 1650 '
+    '550 600 550 550 600 550 550 550 600 1650 600 550 600 550 550 550 600 1650 '
+    '600 1650 550 600 550 550 600 550 600 500 600 1650 600 550 600 1650 550 550 '
+    '600 1650 600 1650 600 1650 600 1650 550 600 550 1650 600 550 600 40150 '
+    '9000 2200 600';
+const _kaminAnAusNeuRaw =
+    '9000 4450 600 1650 550 1700 550 1700 550 550 600 1650 600 1650 600 1650 '
+    '550 600 550 550 600 550 550 550 600 1650 600 550 550 600 550 550 600 1650 '
+    '600 1650 550 600 550 550 600 550 550 550 600 1650 600 550 550 1700 550 550 '
+    '600 1650 600 1650 600 1650 600 1650 550 550 600 1650 600 550 550 40200 '
+    '9000 2200 600';
+const _kaminBacklightRaw =
+    '9050 4450 550 1750 500 1750 500 1700 550 550 650 1600 650 1650 500 1750 '
+    '550 500 650 500 650 500 550 550 600 1700 600 500 550 550 600 550 550 1750 '
+    '550 1650 600 500 600 1700 600 1600 650 500 550 550 600 1650 650 1600 650 500 '
+    '550 1650 650 500 600 550 550 1700 600 1600 650 500 550 600 550 40150 9050 '
+    '2200 650 96450 9050 2200 650 96500 9000 2200 600';
+
 /// The pattern the app sends for an RC5 database code: the code goes through
 /// the same import and encoder as a button imported from the database.
 List<int> _rc5PatternFromDb(String hexcode) {
   final button = buildButtonFromDbRow(
     IrDbKeyCandidate(id: 1, protocol: 'RC5', hexcode: hexcode, label: 'KEY'),
   )!;
-  return const Rc5ProtocolEncoder()
-      .encode(<String, dynamic>{...?button.protocolParams, 'toggle': false})
-      .pattern;
+  return const Rc5ProtocolEncoder().encode(
+      <String, dynamic>{...?button.protocolParams, 'toggle': false}).pattern;
 }
 
 void main() {
@@ -171,6 +199,60 @@ void main() {
       expect(structuredSignalMetadata(null, raw), isNull);
     });
 
+    test('decodes real Philips captures (Kamin) and preserves raw backup', () {
+      // Anonymised real-world timings captured with the Philips MCE receiver.
+      const cases = <Map<String, Object>>[
+        <String, Object>{
+          'raw': _kaminAnAusRaw,
+          'hex': 'EE11857A',
+          'address': 0xEE,
+          'command': 0x85,
+          'repeats': 1,
+        },
+        <String, Object>{
+          'raw': _kaminAnAusNeuRaw,
+          'hex': 'EE11857A',
+          'address': 0xEE,
+          'command': 0x85,
+          'repeats': 1,
+        },
+        <String, Object>{
+          'raw': _kaminBacklightRaw,
+          'hex': 'EE11B34C',
+          'address': 0xEE,
+          'command': 0xB3,
+          'repeats': 3,
+        },
+      ];
+
+      for (final c in cases) {
+        final raw = c['raw']! as String;
+        final expectedHex = c['hex']! as String;
+        final expectedAddress = c['address']! as int;
+        final expectedCommand = c['command']! as int;
+        final expectedRepeats = c['repeats']! as int;
+
+        final decoded = IrSignalDecoder.decode(_rawPattern(raw));
+        expect(decoded?.protocol, 'NEC', reason: expectedHex);
+        expect(decoded?.hexcode, expectedHex);
+        expect(decoded?.address, expectedAddress);
+        expect(decoded?.inverseAddress, 0x11);
+        expect(decoded?.command, expectedCommand);
+        expect(decoded?.inverseCommand, (~expectedCommand) & 0xFF);
+        expect(decoded?.repeatCount, expectedRepeats);
+        expect(decoded?.isExtended, isFalse);
+
+        // The structured metadata must contain the untouched raw capture.
+        final metadata = structuredSignalMetadata(decoded, raw);
+        expect(metadata?['rawBackup'], raw);
+        final structured =
+            (metadata?['decodedSignal'] as Map).cast<String, dynamic>();
+        expect(structured['hexcode'], expectedHex);
+        expect(structured['address'], expectedAddress);
+        expect(structured['command'], expectedCommand);
+      }
+    });
+
     test('decodes RC5 captured from a USB dongle (TV power, address 1)', () {
       // Two captures of the same button; the last entry is the inter-frame gap.
       const captures = <List<int>>[
@@ -206,7 +288,8 @@ void main() {
 
       // The database lookup asks for exactly the decoded code, nothing else.
       final query = RemoteIdsQuery(<DecodedIrSignal>[low!]);
-      expect(query.sql, 'SELECT id FROM keys WHERE protocol = ? AND hexcode = ?');
+      expect(
+          query.sql, 'SELECT id FROM keys WHERE protocol = ? AND hexcode = ?');
       expect(query.args, <Object?>['RC5', '02E']);
     });
 
