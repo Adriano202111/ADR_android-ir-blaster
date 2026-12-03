@@ -36,12 +36,22 @@ verwendet:
 Damit sind Adresse, invertierte Adresse, Kommando und invertiertes Kommando jeweils
 gültig; die kurzen NEC-Repeat-Frames werden korrekt gezählt.
 
+## Auf dem Gerät verifiziert (USB)
+- Ein in der Phase-5-App neu gelerntes Signal („Unbenanntes Signal“) wurde korrekt
+  mit strukturierten Metadaten gespeichert:
+  - `decodedSignal`: `NECext`, Hexcode `05C0609F`, Adresse `0x05C0` (1472),
+    Kommando `0x60` (96), inverses Kommando `0x9F` (159), RepeatCount 1.
+  - `protocol` bleibt `null`; `rawData` und `rawBackup` sind identisch
+    (301 Zeichen), das Original-Raw-Signal bleibt also unverändert die
+    Wiedergabequelle.
+- Die zuvor exportierten Kamin-Tasten enthielten keine Metadaten, weil sie nicht in
+  Phase 5 neu gelernt, sondern aus dem alten Datenstand übernommen wurden. Der
+  Offline-Decoder erkennt sie trotzdem als NEC (`EE11857A` / `EE11B34C`).
+
 ## Noch zu bestätigen
 - Raw-Wiedergabe über den Telefon-IR-Sender auf dem Gerät (Kamin reagiert).
-- Nach dem Neu-Lernen in der Phase-5-App prüfen, ob `protocolParams.decodedSignal`
-  und `rawBackup` tatsächlich gespeichert werden. Ein zunächst exportiertes Backup
-  enthielt noch keine `protocolParams`; deshalb ist der direkte Check der App-Daten
-  erforderlich, bevor ein neues Release veröffentlicht wird.
+- Kamin-Taste direkt in Phase 5 neu lernen und prüfen, dass auch dort
+  `decodedSignal` abgelegt wird (NEC).
 
 ## Grenzen
 - Philips `0471:060C` bleibt receive-only (`MCE_GEN2_NO_TX`).
