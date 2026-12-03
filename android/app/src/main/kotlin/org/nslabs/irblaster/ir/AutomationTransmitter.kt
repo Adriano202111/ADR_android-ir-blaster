@@ -35,7 +35,8 @@ internal class AutomationTransmitter(private val context: Context) {
     private fun transmitUsb(request: AutomationIrRequest, deadlineMs: Long): AutomationResult {
         val manager = context.getSystemService(UsbManager::class.java) ?: return AutomationResult.NO_USB_DEVICE
         val discovery = UsbDiscoveryManager(context, manager)
-        val devices = discovery.scanSupported()
+        // Receive-only devices (for example Philips 0471:060C) must not participate in TX selection.
+        val devices = discovery.scanSupported().filter { UsbDeviceFilter.canTransmit(it) }
         if (devices.isEmpty()) return AutomationResult.NO_USB_DEVICE
         if (devices.size != 1) return AutomationResult.AMBIGUOUS_DEVICE
         val device = devices.single()
